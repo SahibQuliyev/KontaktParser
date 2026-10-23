@@ -1,0 +1,36 @@
+{
+    "products": [
+        {
+            "id": 129968,
+            "uid": "MTI5OTY4",
+            "sku": "TM-MT-BMT-1108-WM-0859",
+            "name": "Paltaryuyan Hisense WF1I7022BTJ2/A",
+            "url_key": "paltaryuyan-hisense-wf1i7022btj2-a",
+            "type_id": "simple",
+            "enable_preorder": 0,
+            "preorder_qty": null,
+            "stock_status": null,
+            "stock_item": {
+                "in_stock": true
+            },
+
+            "final_minimum_installment_monthly_payment": 29.52,
+            "price_range": {
+                "minimum_price": {
+                    "regular_price": {
+                        "value": 849.99,
+                        "currency": "AZN"
+                    },
+                    "final_price": {
+                        "value": 649.99,
+                        "currency": "AZN"
+                    },
+                    "discount": {
+                        "amount_off": 200,
+                        "percent_off": 24
+                    }
+                }
+            }
+        }
+    ]
+}
