@@ -6,36 +6,31 @@ using KontaktParser.Services;
 var host = Host.CreateDefaultBuilder(args)
     .ConfigureServices((context, services) =>
     {
-        services.AddHttpClient("KontaktClient", client =>
-        {
-            client.DefaultRequestHeaders.Add("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/155.0.0.0 Safari/537.36");
-            client.DefaultRequestHeaders.Add("Accept-Language", "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7");
-        });
-
-        services.AddTransient<IScraperService, ApiScraperService>();
+        // Register Playwright Scraper Service
+        services.AddTransient<IScraperService, PlaywrightScraperService>();
     })
     .Build();
 
 var logger = host.Services.GetRequiredService<ILogger<Program>>();
-logger.LogInformation("Initialization of Kontakt.az (API Mode) scraper started...");
+logger.LogInformation("Starting Kontakt.az Scraper (Playwright Mode)...");
 
 var scraper = host.Services.GetRequiredService<IScraperService>();
 
-var targetApiUrl = "https://kontakt.az/smartfony-i-gadzhety/smartfony";
+var targetUrl = "https://kontakt.az/telefoniya/smartfonlar";
 
 try
 {
-    var products = await scraper.ScrapeCategoryAsync(targetApiUrl);
+    var products = await scraper.ScrapeCategoryAsync(targetUrl);
 
-    logger.LogInformation("Successfully scraped products from API: {Count}", products.Count());
+    logger.LogInformation("Successfully scraped {Count} products!", products.Count());
 
     foreach (var product in products)
     {
-        string stockStatus = product.IsInStock ? "In Stock" : "Out of Stock";
-        Console.WriteLine($"- [{product.Price} {product.Currency}] {product.Title} | Status: {stockStatus}");
+        string oldPriceInfo = product.OldPrice.HasValue ? $" (Old: {product.OldPrice} AZN)" : string.Empty;
+        Console.WriteLine($"- [{product.Price} AZN]{oldPriceInfo} {product.Title} \n  URL: {product.ProductUrl}\n");
     }
 }
 catch (Exception ex)
 {
-    logger.LogError(ex, "Critical error occurred while executing.");
+    logger.LogError(ex, "Execution failed critically.");
 }
