@@ -13,108 +13,33 @@ public class PlaywrightScraperService : IScraperService
         _logger = logger;
     }
 
-    public async Task<IEnumerable<ProductItem>> ScrapeCategoryAsync(string categoryUrl, int maxPages = 0, CancellationToken cancellationToken = default)
+    public async Task<IEnumerable<Product>> ScrapeCategoryAsync(string categoryUrl, int maxPages = 0, CancellationToken cancellationToken = default)
     {
         using var playwright = await Playwright.CreateAsync();
-        await using var browser = await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions
-        {
-            Headless = true,
-            Args = new[]
-    {
-        "--disable-blink-features=AutomationControlled",
-        "--disable-infobars",
-        "--start-maximized",
-        "--no-sandbox",
-        "--disable-setuid-sandbox",
-        "--disable-dev-shm-usage",
-        "--disable-accelerated-2d-canvas",
-        "--hide-scrollbars",
-        "--disable-gpu",
-        "--window-size=1920,1080"
-    }
-        });
+        await using var browser = await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Headless = false });
 
-        var context = await browser.NewContextAsync(new BrowserNewContextOptions
-        {
-            UserAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36",
-            ViewportSize = new ViewportSize { Width = 1920, Height = 1080 },
-            Locale = "az-AZ",
-            DeviceScaleFactor = 1,
-            IsMobile = false,
-            HasTouch = false
-        });
+        var context = await browser.NewContextAsync();
 
         var page = await context.NewPageAsync();
 
         await page.AddInitScriptAsync(@"
-    // 1. Убираем признак автоматизации
-    Object.defineProperty(navigator, 'webdriver', { get: () => undefined });
+            Object.defineProperty(navigator, 'webdriver', {
+                get: () => false
+            });
+        ");
 
-    // 2. Эмулируем размеры экрана окна (в headless они часто равны viewport)
-    Object.defineProperty(window, 'outerWidth', { get: () => window.innerWidth });
-    Object.defineProperty(window, 'outerHeight', { get: () => window.innerHeight });
-
-    // 3. Эмулируем аппаратные параметры и память
-    Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => 8 });
-    Object.defineProperty(navigator, 'deviceMemory', { get: () => 8 });
-    Object.defineProperty(navigator, 'maxTouchPoints', { get: () => 0 });
-
-    // 4. Эмулируем платформу и языки
-    Object.defineProperty(navigator, 'platform', { get: () => 'Win32' });
-    Object.defineProperty(navigator, 'languages', { get: () => ['az-AZ', 'az', 'ru-RU', 'ru', 'en-US', 'en'] });
-
-    // 5. Полноценная эмуляция объектов Chrome
-    window.chrome = {
-        runtime: {},
-        app: {},
-        webstore: {},
-        loadTimes: function() {},
-        csi: function() {}
-    };
-
-    // 6. Подделка плагинов браузера
-    Object.defineProperty(navigator, 'plugins', {
-        get: () => [
-            { name: 'Chrome PDF Plugin', filename: 'internal-pdf-plugin', description: 'Portable Document Format' },
-            { name: 'Chrome PDF Viewer', filename: 'mhjfbmdgcfjbbpajdojiconhoefbnmki', description: '' },
-            { name: 'Native Client', filename: 'internal-nacl-plugin', description: '' }
-        ]
-    });
-
-    // 7. Обход Cloudflare по стеку разрешений (Permissions API)
-    const originalQuery = window.navigator.permissions.query;
-    window.navigator.permissions.query = (parameters) => (
-        parameters.name === 'notifications' ?
-            Promise.resolve({ state: 'denied' }) :
-            originalQuery(parameters)
-    );
-
-    // 8. Подмена WebGL рендерера для маскировки SwiftShader под реальную графику
-    const getParameterOriginal = WebGLRenderingContext.prototype.getParameter;
-    WebGLRenderingContext.prototype.getParameter = function(parameter) {
-        if (parameter === 37445) return 'Intel Inc.'; // UNMASKED_VENDOR_WEBGL
-        if (parameter === 37446) return 'Intel Iris OpenGL Engine'; // UNMASKED_RENDERER_WEBGL
-        return getParameterOriginal.apply(this, arguments);
-    };
-
-    // 9. Удаление следов Error.stack, выдающих headless-стек
-    const errorStackDescriptor = Object.getOwnPropertyDescriptor(Error.prototype, 'stack');
-    // Гарантируем чистоту выполнения скриптов
-");
         if (maxPages == 0)
         {
             maxPages = await FindMaxPage(categoryUrl, page);
             _logger.LogInformation("Detected max pages: {MaxPages}", maxPages);
         }
 
-        var allProducts = new List<ProductItem>();
+        var products = new List<Product>();
 
-        // Clean base URL from existing query parameters if any
         var baseUrl = categoryUrl.Split('?')[0];
 
         for (var pageNumber = 1; pageNumber <= maxPages; pageNumber++)
         {
-            // Construct URL with query string pagination (Magento standard: ?p=N)
             var targetUrl = $"{baseUrl}?p={pageNumber}";
             _logger.LogInformation("Scraping page {Page}: {Url}", pageNumber, targetUrl);
 
@@ -122,19 +47,11 @@ public class PlaywrightScraperService : IScraperService
             {
                 await page.GotoAsync(targetUrl, new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded, Timeout = 30000 });
 
-                // Имитируем активность живого пользователя, чтобы пройти поведенческий чек WAF
-                await page.Mouse.MoveAsync(150, 250);
-                await page.EvaluateAsync("window.scrollBy(0, 400);"); // Небольшой скролл вниз
-                await Task.Delay(1000, cancellationToken); // Пауза на «чтение»
-
-                // Теперь ждем сетку товаров
                 await page.WaitForSelectorAsync("div.product-grid", new PageWaitForSelectorOptions { Timeout = 10000 });
 
-                // Wait for grid
                 await page.WaitForSelectorAsync("div.product-grid", new PageWaitForSelectorOptions { Timeout = 10000 });
                 var productCards = await page.QuerySelectorAllAsync("div.product-card");
 
-                // If no products found, we've reached the end of the catalog
                 if (productCards.Count == 0)
                 {
                     _logger.LogInformation("No products found on page {Page}. Stopping pagination.", pageNumber);
@@ -156,28 +73,30 @@ public class PlaywrightScraperService : IScraperService
 
                     var oldPriceElement = await card.QuerySelectorAsync("span.product-card__old-price");
                     var oldPriceText = oldPriceElement != null ? await oldPriceElement.InnerTextAsync() : null;
+                    var isInStock = await card.QuerySelectorAsync(".is-out-stock") == null;
+                    var onlineOnly = await card.QuerySelectorAsync(".tag--blue") != null;
 
-                    allProducts.Add(new ProductItem
+                    products.Add(new Product
                     {
                         Title = title.Trim(),
                         Price = ParsePrice(priceText.Trim()),
                         OldPrice = !string.IsNullOrEmpty(oldPriceText) ? ParsePrice(oldPriceText.Trim()) : null,
                         ProductUrl = relativeUrl.StartsWith("http") ? relativeUrl : $"https://kontakt.az{relativeUrl}",
-                        IsInStock = true
+                        IsInStock = isInStock,
+                        OnlineOnly = onlineOnly,
                     });
                 }
-
-                // Small polite delay between pages to avoid hammering the server
-                await Task.Delay(1500, cancellationToken);
             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Error occurred while scraping page {Page}", pageNumber);
-                break; // Exit loop on critical navigation error
+                break;
             }
         }
 
-        return allProducts;
+        _logger.LogInformation("Successfully scraped {Count} products!", products.Count);
+
+        return products;
     }
 
     private static async Task<int> FindMaxPage(string categoryUrl, IPage page)
