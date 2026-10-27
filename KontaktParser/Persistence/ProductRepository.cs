@@ -1,61 +1,52 @@
 using KontaktParser.Models;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging;
 
-namespace KontaktParser.Persistance;
+namespace KontaktParser.Persistence;
 
 public class ProductRepository : IProductRepository
 {
     private readonly AppDbContext _context;
-    private readonly ILogger<ProductRepository> _logger;
 
-    public ProductRepository(AppDbContext context, ILogger<ProductRepository> logger)
+    public ProductRepository(AppDbContext context)
     {
         _context = context;
-        _logger = logger;
     }
 
     public async Task<int> SaveProductsAsync(
         IEnumerable<Product> entities,
         CancellationToken cancellationToken = default)
     {
-        var productEntities = entities.ToList();
-        if (productEntities.Count == 0) return 0;
+        var products = entities
+        .DistinctBy(p => p.ProductUrl)
+        .ToList();
 
-        var incomingUrls = productEntities.Select(p => p.ProductUrl).ToList();
+        if (products.Count == 0) return 0;
+
+        var incomingUrls = products.Select(p => p.ProductUrl).ToList();
 
         var existingProducts = await _context.Products
             .Where(p => incomingUrls.Contains(p.ProductUrl))
             .ToDictionaryAsync(p => p.ProductUrl, cancellationToken);
 
-        foreach (var item in productEntities)
+        foreach (var product in products)
         {
-            if (existingProducts.TryGetValue(item.ProductUrl, out var existing))
+            if (existingProducts.TryGetValue(product.ProductUrl, out var existing))
             {
-                existing.Price = item.Price;
-                existing.OldPrice = item.OldPrice;
-                existing.IsInStock = item.IsInStock;
+                existing.Price = product.Price;
+                existing.OldPrice = product.OldPrice;
+                existing.IsInStock = product.IsInStock;
                 existing.ScrapedAt = DateTime.UtcNow;
-                existing.OnlineOnly = item.OnlineOnly;
+                existing.OnlineOnly = product.OnlineOnly;
+                existing.MonthlyInstallment = product.MonthlyInstallment;
             }
             else
             {
-                _context.Products.Add(new Product
-                {
-                    Title = item.Title,
-                    Price = item.Price,
-                    OldPrice = item.OldPrice,
-                    ProductUrl = item.ProductUrl,
-                    IsInStock = item.IsInStock,
-                    ScrapedAt = DateTime.UtcNow,
-                    OnlineOnly = item.OnlineOnly
-                });
+                _context.Products.Add(product);
             }
         }
 
         await _context.SaveChangesAsync(cancellationToken);
-        _logger.LogInformation("Batch of {Count} products saved/updated efficiently.", productEntities.Count);
 
-        return productEntities.Count;
+        return products.Count;
     }
 }

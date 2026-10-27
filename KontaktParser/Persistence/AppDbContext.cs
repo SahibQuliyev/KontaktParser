@@ -1,7 +1,7 @@
 using KontaktParser.Models;
 using Microsoft.EntityFrameworkCore;
 
-namespace KontaktParser.Persistance;
+namespace KontaktParser.Persistence;
 
 public class AppDbContext : DbContext
 {

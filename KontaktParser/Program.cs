@@ -1,38 +1,32 @@
+using KontaktParser.Models;
+using KontaktParser.Options;
+using KontaktParser.Persistence;
+using KontaktParser.Services;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
-using KontaktParser.Services;
-using KontaktParser.Persistance;
-using Microsoft.EntityFrameworkCore;
 
-var host = Host.CreateDefaultBuilder(args)
-    .ConfigureServices((context, services) =>
-    {
-        services.AddTransient<IScraperService, PlaywrightScraperService>();
-        services.AddDbContext<AppDbContext>(options => options.UseSqlite("Data Source=app.db"));
-        services.AddScoped<IProductRepository, ProductRepository>();
-    })
-    .Build();
+var builder = Host.CreateApplicationBuilder(args);
 
-using var scope = host.Services.CreateScope();
-var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-db.Database.EnsureCreated();
+var connectionString = builder.Configuration.GetConnectionString("DefaultConnection");
+builder.Services.AddDbContext<AppDbContext>(options =>
+    options.UseSqlite(connectionString));
 
-var logger = host.Services.GetRequiredService<ILogger<Program>>();
-logger.LogInformation("Starting Kontakt.az Scraper (Playwright Mode)...");
+builder.Services.Configure<ScraperSettings>(builder.Configuration.GetSection(ScraperSettings.SectionName));
+builder.Services.Configure<KontaktSettings>(builder.Configuration.GetSection(KontaktSettings.SectionName));
 
-var scraper = host.Services.GetRequiredService<IScraperService>();
-var productRepository = host.Services.GetRequiredService<IProductRepository>();
+builder.Services.AddScoped<KontaktScraperApi>();
+builder.Services.AddScoped<IProductRepository, ProductRepository>();
 
-var targetUrl = "https://kontakt.az/telefoniya/smartfonlar";
+builder.Services.AddHostedService<ScraperBackgroundService>();
 
-try
+var host = builder.Build();
+
+using (var scope = host.Services.CreateScope())
 {
-    var products = await scraper.ScrapeCategoryAsync(targetUrl);
+    var dbContext = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+    await dbContext.Database.MigrateAsync();
+}
 
-    await productRepository.SaveProductsAsync(products);
-}
-catch (Exception ex)
-{
-    logger.LogError(ex, "Execution failed critically.");
-}
+await host.RunAsync();

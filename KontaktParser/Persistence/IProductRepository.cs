@@ -1,6 +1,6 @@
 using KontaktParser.Models;
 
-namespace KontaktParser.Persistance;
+namespace KontaktParser.Persistence;
 
 public interface IProductRepository
 {
