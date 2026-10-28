@@ -1,51 +1,45 @@
 using KontaktParser.Models;
+using KontaktParser.Options;
 using KontaktParser.Persistence;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
-using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace KontaktParser.Services;
 
 public class ScraperBackgroundService : BackgroundService
 {
-    private readonly ILogger<ScraperBackgroundService> _logger;
     private readonly IServiceScopeFactory _scopeFactory;
-    private readonly KontaktScraperApi _scraperApi;
-
+    private readonly ILogger<ScraperBackgroundService> _logger;
+    private readonly TimeSpan _period;
 
     public ScraperBackgroundService(
-        ILogger<ScraperBackgroundService> logger,
         IServiceScopeFactory scopeFactory,
-        KontaktScraperApi scraperApi)
+        ILogger<ScraperBackgroundService> logger,
+        IOptions<BackgroundServiceSettings> backgroundServiceSettings)
     {
         _logger = logger;
+        _period = TimeSpan.FromMinutes(backgroundServiceSettings.Value.PeriodInMinutes);
         _scopeFactory = scopeFactory;
-        _scraperApi = scraperApi;
     }
 
-    protected override async Task ExecuteAsync(CancellationToken cancellationToken)
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        foreach (var category in Enum.GetValues<ProductCategory>())
-        {
-            var products = await _scraperApi.ScrapAsync(category, cancellationToken);
+        _logger.LogInformation("Background scraper started.");
 
-            await SaveAsync(products, cancellationToken);
-        }
-    }
+        using var timer = new PeriodicTimer(_period);
 
-    private async Task SaveAsync(IEnumerable<Product> products, CancellationToken cancellationToken)
-    {
-        var scope = _scopeFactory.CreateScope();
-        var productService = scope.ServiceProvider.GetRequiredService<IProductRepository>();
-
-        try
+        while (!stoppingToken.IsCancellationRequested &&
+               await timer.WaitForNextTickAsync(stoppingToken))
         {
-            var count = await productService.SaveProductsAsync(products, cancellationToken);
-            _logger.LogInformation("Batch of {Count} products saved/updated efficiently.", count);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error occurred while saving products to the database.");
+            try
+            {
+                using var scope = _scopeFactory.CreateScope();
+                var scraperService = scope.ServiceProvider.GetRequiredService<ScraperService>();
+                await scraperService.ScrapAsync(stoppingToken);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "An error occurred during scraping.");
+            }
         }
     }
 }

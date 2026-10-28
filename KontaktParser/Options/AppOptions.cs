@@ -1,5 +1,11 @@
 namespace KontaktParser.Options;
 
+public class BackgroundServiceSettings
+{
+    public const string SectionName = "BackgroundServiceSettings";
+    public int PeriodInMinutes { get; set; }
+}
+
 public class ScraperSettings
 {
     public const string SectionName = "ScraperSettings";

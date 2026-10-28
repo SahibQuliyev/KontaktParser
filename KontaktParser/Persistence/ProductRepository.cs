@@ -32,12 +32,7 @@ public class ProductRepository : IProductRepository
         {
             if (existingProducts.TryGetValue(product.ProductUrl, out var existing))
             {
-                existing.Price = product.Price;
-                existing.OldPrice = product.OldPrice;
-                existing.IsInStock = product.IsInStock;
-                existing.ScrapedAt = DateTime.UtcNow;
-                existing.OnlineOnly = product.OnlineOnly;
-                existing.MonthlyInstallment = product.MonthlyInstallment;
+                Update(existing, product);
             }
             else
             {
@@ -48,5 +43,25 @@ public class ProductRepository : IProductRepository
         await _context.SaveChangesAsync(cancellationToken);
 
         return products.Count;
+    }
+
+    private void Update(Product existing, Product product)
+    {
+        var hasChanges =
+            existing.Price != product.Price ||
+            existing.OldPrice != product.OldPrice ||
+            existing.IsInStock != product.IsInStock ||
+            existing.OnlineOnly != product.OnlineOnly ||
+            existing.MonthlyInstallment != product.MonthlyInstallment;
+
+        if (hasChanges)
+        {
+            existing.Price = product.Price;
+            existing.OldPrice = product.OldPrice;
+            existing.IsInStock = product.IsInStock;
+            existing.OnlineOnly = product.OnlineOnly;
+            existing.MonthlyInstallment = product.MonthlyInstallment;
+            existing.ScrapedAt = DateTime.UtcNow;
+        }
     }
 }
